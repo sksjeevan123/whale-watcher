@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Whale Watcher — Live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+
+<style>
+:root{
+  --bg:#05060a;
+  --panel:#0e1020;
+  --neon:#7c7cff;
+  --danger:#ef4444;
+  --text:#e5e7eb;
+  --muted:#9ca3af;
+}
+*{box-sizing:border-box;font-family:system-ui}
+body{
+  margin:0;
+  background:
+    radial-gradient(600px 300px at 20% -10%, #1a1b44, transparent),
+    radial-gradient(600px 300px at 90% 10%, #0f3a44, transparent),
+    var(--bg);
+  color:var(--text);
+}
+.topbar{
+  padding:18px 26px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+.brand{font-size:20px;font-weight:700}
+.brand span{color:var(--neon)}
+.controls{display:flex;gap:12px}
+select,button{
+  background:rgba(255,255,255,.06);
+  color:var(--text);
+  border:1px solid rgba(255,255,255,.1);
+  padding:8px 14px;
+  border-radius:12px;
+  cursor:pointer;
+}
+main{
+  padding:20px 26px 30px;
+  display:grid;
+  grid-template-columns:4fr 1.6fr;
+  gap:22px;
+  max-width:1600px;
+  margin:auto;
+}
+.panel{
+  background:var(--panel);
+  border-radius:22px;
+  padding:20px;
+  box-shadow:0 40px 80px rgba(0,0,0,.6);
+}
+.panel h2{
+  margin:0 0 14px;
+  font-size:12px;
+  letter-spacing:1px;
+  color:var(--muted);
+  text-transform:uppercase;
+}
+canvas{height:460px!important}
+#whales{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  max-height:460px;
+  overflow:auto;
+}
+.whale{
+  background:linear-gradient(135deg,#2b0f16,#7f1d1d);
+  padding:12px 14px;
+  border-radius:14px;
+  font-size:13px;
+  display:flex;
+  justify-content:space-between;
+}
+</style>
+</head>
+
+<body>
+
+<div class="topbar">
+  <div class="brand">🐳 Whale<span>Watcher</span></div>
+  <div class="controls">
+    <select id="scale">
+      <option value="5000">5s</option>
+      <option value="10000">10s</option>
+      <option value="30000">30s</option>
+      <option value="60000">1m</option>
+    </select>
+    <button id="clear">Reset</button>
+  </div>
+</div>
+
+<main>
+  <div class="panel">
+    <h2>BTC / USDT Price</h2>
+    <canvas id="priceChart"></canvas>
+  </div>
+
+  <div class="panel">
+    <h2>Whale Trades</h2>
+    <div id="whales"></div>
+  </div>
+</main>
+
+<script>
+/* SOCKET */
+const socket = io('http://127.0.0.1:3000');
+
+/* CHART */
+const ctx = document.getElementById('priceChart').getContext('2d');
+let bucketMs = 5000;   // default 5s
+let lastBucket = 0;
+
+const chart = new Chart(ctx,{
+  type:'line',
+  data:{
+    datasets:[{
+      label:'BTC/USDT',
+      data:[],
+      borderColor:'#7c7cff',
+      borderWidth:2,
+      pointRadius:0,
+      tension:.25
+    }]
+  },
+  options:{
+    animation:false,
+    parsing:false,
+    scales:{
+      x:{type:'time',time:{unit:'second'}},
+      y:{beginAtZero:false}
+    }
+  }
+});
+
+/* SCALE CONTROL */
+document.getElementById('scale').onchange=e=>{
+  bucketMs = Number(e.target.value);
+  lastBucket = 0;
+  chart.data.datasets[0].data = [];
+  chart.update();
+};
+
+/* RESET */
+document.getElementById('clear').onclick=()=>{
+  chart.data.datasets[0].data=[];
+  lastBucket = 0;
+  chart.update();
+};
+
+/* PRICE (TRUE TIME BUCKETS) */
+socket.on('price',d=>{
+  const bucket = Math.floor(d.time / bucketMs) * bucketMs;
+  if(bucket === lastBucket) return;
+  lastBucket = bucket;
+
+  chart.data.datasets[0].data.push({ x: bucket, y: d.price });
+  if(chart.data.datasets[0].data.length > 200)
+    chart.data.datasets[0].data.shift();
+
+  chart.update('none');
+});
+
+/* WHALES */
+socket.on('whale',w=>{
+  const div=document.createElement('div');
+  div.className='whale';
+  div.innerHTML=`<span>$${w.p}</span><span>Qty ${w.q}</span>`;
+  document.getElementById('whales').prepend(div);
+});
+</script>
+
+</body>
+</html>
